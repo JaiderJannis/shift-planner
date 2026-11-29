@@ -2637,13 +2637,7 @@ function renderShifts() {
           /* geen opslag: alleen voor deze sessie */
         }
         collapsedShiftGroupsMem = set;
-        // Alleen deze groep open/dicht doen (geen volledige herteken, dus geen verspringen)
-        const closed = set.has(g);
-        head.classList.toggle('collapsed', closed);
-        head.querySelector('button').setAttribute('aria-expanded', String(!closed));
-        shiftTableBody
-          .querySelectorAll('tr[data-key], tr.sh-subgroup')
-          .forEach(row => row.dataset.group === g && row.classList.toggle('d-none', closed));
+        applyShiftGroupVisibility(shiftTableBody);
       };
       shiftTableBody.appendChild(head);
     }
@@ -2666,22 +2660,34 @@ function renderShifts() {
         lastSub = tr.dataset.sub;
         const n = ordered.filter(o => o.tr.dataset.sub === lastSub).length;
         const sub = document.createElement('tr');
-        sub.className = `sh-subgroup${isCollapsed ? ' d-none' : ''}`;
+        const subKey = `sub:${lastSub}`;
+        sub.className = 'sh-subgroup';
         sub.dataset.group = g;
-        sub.innerHTML = `<td colspan="9"><div class="sh-subgroup-row">${
+        sub.dataset.sub = lastSub;
+        sub.innerHTML = `<td colspan="9"><button type="button" class="sh-subgroup-row" aria-expanded="true"><span class="material-icons-outlined chev" aria-hidden="true">expand_more</span>${
           dept
             ? `${deptTagHtml(dept)}${dept.start || dept.end ? `<span class="sh-sub-dates">${toDisplayDate(dept.start) || '…'} – ${toDisplayDate(dept.end) || '…'}</span>` : ''}`
             : '<span class="dept-tag auto">Afdeling volgens datum</span>'
-        }<span class="sh-sub-count">${n}</span></div></td>`;
+        }<span class="sh-sub-count">${n}</span></button></td>`;
+        sub.querySelector('button').onclick = () => {
+          const set = getCollapsedShiftGroups();
+          set.has(subKey) ? set.delete(subKey) : set.add(subKey);
+          try {
+            localStorage.setItem('shiftGroupsCollapsed', JSON.stringify([...set]));
+          } catch {
+            /* geen opslag: alleen voor deze sessie */
+          }
+          applyShiftGroupVisibility(shiftTableBody);
+        };
         shiftTableBody.appendChild(sub);
       }
-      if (isCollapsed) tr.classList.add('d-none');
       // Project/afdeling staat al in de kopjes erboven
       if (!single || projDepts.length) tr.classList.add('in-group');
       shiftTableBody.appendChild(tr);
     });
   });
 
+  applyShiftGroupVisibility(shiftTableBody);
   initShiftSortable();
   renderProjectFixBanner();
 }
@@ -2695,6 +2701,30 @@ function getCollapsedShiftGroups() {
     collapsedShiftGroupsMem = new Set();
   }
   return collapsedShiftGroupsMem;
+}
+
+/** Open/dicht van project- en afdelingsgroepen toepassen (zonder alles opnieuw te tekenen). */
+function applyShiftGroupVisibility(body) {
+  if (!body) return;
+  const set = getCollapsedShiftGroups();
+  const hasProjectHeads = !!body.querySelector('tr.sh-group');
+  body.querySelectorAll('tr.sh-group').forEach(head => {
+    const closed = set.has(head.dataset.group);
+    head.classList.toggle('collapsed', closed);
+    head.querySelector('button')?.setAttribute('aria-expanded', String(!closed));
+  });
+  body.querySelectorAll('tr.sh-subgroup, tr[data-key]').forEach(row => {
+    const projClosed = hasProjectHeads && set.has(row.dataset.group);
+    if (row.classList.contains('sh-subgroup')) {
+      const closed = set.has(`sub:${row.dataset.sub}`);
+      row.classList.toggle('collapsed', closed);
+      row.querySelector('button')?.setAttribute('aria-expanded', String(!closed));
+      row.classList.toggle('d-none', projClosed);
+    } else {
+      const subClosed = row.classList.contains('in-group') && set.has(`sub:${row.dataset.sub}`);
+      row.classList.toggle('d-none', projClosed || subClosed);
+    }
+  });
 }
 
 /** Volgorde aanpassen met slepen (via het ⋮⋮-handvat). */
