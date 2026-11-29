@@ -2601,7 +2601,9 @@ function renderShifts() {
 
     const group = findProject(sh.project, ud)?.name || sh.project || '';
     tr.dataset.group = group;
-    built.push({ tr, group });
+    // Afdeling binnen het project ('' = volgt de datum / geen afdeling)
+    tr.dataset.sub = `${group}¦${shiftDept?.id || ''}`;
+    built.push({ tr, group, dept: shiftDept || null });
   });
 
   // Groeperen per project: volgorde van de projectenlijst, "Zonder project" achteraan
@@ -2640,13 +2642,42 @@ function renderShifts() {
         head.classList.toggle('collapsed', closed);
         head.querySelector('button').setAttribute('aria-expanded', String(!closed));
         shiftTableBody
-          .querySelectorAll('tr[data-key]')
+          .querySelectorAll('tr[data-key], tr.sh-subgroup')
           .forEach(row => row.dataset.group === g && row.classList.toggle('d-none', closed));
       };
       shiftTableBody.appendChild(head);
     }
-    items.forEach(({ tr }) => {
+    // Binnen een project met afdelingen: per afdeling (op startdatum), "volgens datum" achteraan
+    const projDepts = findProject(g, ud)?.departments || [];
+    const deptRank = d => {
+      if (!d) return Infinity;
+      const i = projDepts
+        .slice()
+        .sort((a, b) => (a.start || '').localeCompare(b.start || ''))
+        .findIndex(x => x.id === d.id);
+      return i === -1 ? 9999 : i;
+    };
+    const ordered = projDepts.length
+      ? items.map((it, i) => ({ ...it, i })).sort((a, b) => deptRank(a.dept) - deptRank(b.dept) || a.i - b.i)
+      : items;
+    let lastSub = null;
+    ordered.forEach(({ tr, dept }) => {
+      if (projDepts.length && tr.dataset.sub !== lastSub) {
+        lastSub = tr.dataset.sub;
+        const n = ordered.filter(o => o.tr.dataset.sub === lastSub).length;
+        const sub = document.createElement('tr');
+        sub.className = `sh-subgroup${isCollapsed ? ' d-none' : ''}`;
+        sub.dataset.group = g;
+        sub.innerHTML = `<td colspan="9"><div class="sh-subgroup-row">${
+          dept
+            ? `${deptTagHtml(dept)}${dept.start || dept.end ? `<span class="sh-sub-dates">${toDisplayDate(dept.start) || '…'} – ${toDisplayDate(dept.end) || '…'}</span>` : ''}`
+            : '<span class="dept-tag auto">Afdeling volgens datum</span>'
+        }<span class="sh-sub-count">${n}</span></div></td>`;
+        shiftTableBody.appendChild(sub);
+      }
       if (isCollapsed) tr.classList.add('d-none');
+      // Project/afdeling staat al in de kopjes erboven
+      if (!single || projDepts.length) tr.classList.add('in-group');
       shiftTableBody.appendChild(tr);
     });
   });
@@ -2676,8 +2707,7 @@ function initShiftSortable() {
   Sortable.create(el, {
     handle: '.handle', // Alleen slepen via de puntjes
     // Alleen binnen het eigen project slepen
-    onMove: evt =>
-      !evt.related.classList.contains('sh-group') && evt.related.dataset.group === evt.dragged.dataset.group,
+    onMove: evt => !!evt.related.dataset.key && evt.related.dataset.sub === evt.dragged.dataset.sub,
     animation: 150,
     ghostClass: 'bg-light',
     onEnd: async function () {
