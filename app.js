@@ -2813,18 +2813,26 @@ function bindShifts() {
 
       if (!visibleName) return toast('Naam verplicht', 'warning');
 
-      let uniqueKey = visibleName;
-      if (projectVal) {
-        const suffix = ` (${projectVal})`;
-        if (!visibleName.endsWith(suffix)) uniqueKey = `${visibleName}${suffix}`;
-      }
-
       const modalEl = document.getElementById('shiftModal');
       const oldKey = modalEl.dataset.editingKey;
 
       const ud = getCurrentUserData();
       ud.shifts = ud.shifts || {};
       ud.shiftOrder = ud.shiftOrder || [];
+
+      let uniqueKey = visibleName;
+      if (projectVal) {
+        const suffix = ` (${projectVal})`;
+        if (!visibleName.endsWith(suffix)) uniqueKey = `${visibleName}${suffix}`;
+      }
+      // Zelfde naam in hetzelfde project maar op een andere afdeling → eigen sleutel met de afdeling erbij
+      const deptName = deptVal ? findProject(projectVal, ud)?.departments?.find(d => d.id === deptVal)?.name : '';
+      if (deptName) {
+        const deptKey = `${visibleName} (${projectVal} · ${deptName})`;
+        const clash = ud.shifts[uniqueKey];
+        if (oldKey === deptKey || (clash && uniqueKey !== oldKey && (clash.department || '') !== deptVal))
+          uniqueKey = deptKey;
+      }
 
       // Icoon en favoriet van de bestaande shift behouden
       const previous = (oldKey && ud.shifts[oldKey]) || ud.shifts[uniqueKey] || {};
@@ -3001,10 +3009,7 @@ function bindShifts() {
       '<option value="">Niet gekoppeld</option>' +
       keys
         .filter(k => k !== editing && (!ud.shifts[k].hidden || k === ud.shifts[editing]?.linkedShift))
-        .map(
-          k =>
-            `<option value="${escapeHtml(k)}">${escapeHtml(shiftRealName(k, ud))}${ud.shifts[k].project ? ` (${escapeHtml(ud.shifts[k].project)})` : ''}</option>`
-        )
+        .map(k => `<option value="${escapeHtml(k)}">${escapeHtml(shiftOptionLabel(k, ud.shifts[k]))}</option>`)
         .join('');
     sel.value = (editing && ud.shifts?.[editing]?.linkedShift) || '';
   });
@@ -4633,7 +4638,7 @@ function shiftOptionsHtml(dateISO, selectedKey = '', placeholder = '') {
     (placeholder ? `<option value="">${placeholder}</option>` : '') +
     entries
       .map(([key, sh]) => {
-        const label = sh.realName && sh.realName !== key ? `${sh.realName} (${sh.project || 'geen project'})` : key;
+        const label = shiftOptionLabel(key, sh);
         return `<option value="${escapeHtml(key)}" ${key === selectedKey ? 'selected' : ''}>${escapeHtml(label)}</option>`;
       })
       .join('')
@@ -5488,12 +5493,21 @@ function shiftsValidOn(dates) {
   );
 }
 
+/** Label in keuzelijsten: "Vroege (Imelda Ziekenhuis · MKA)". */
+function shiftOptionLabel(key, sh) {
+  if (!sh?.realName || sh.realName === key) return key;
+  const dept = sh.department
+    ? findProject(sh.project, getCurrentUserData())?.departments?.find(d => d.id === sh.department)?.name
+    : '';
+  return `${sh.realName} (${[sh.project || 'geen project', dept].filter(Boolean).join(' · ')})`;
+}
+
 function fillShiftSelect(select, entries, placeholder) {
   select.innerHTML = `<option value="">${placeholder}</option>`;
   entries.forEach(([key, sh]) => {
     const o = document.createElement('option');
     o.value = key;
-    o.textContent = sh.realName && sh.realName !== key ? `${sh.realName} (${sh.project || 'geen project'})` : key;
+    o.textContent = shiftOptionLabel(key, sh);
     select.appendChild(o);
   });
 }
