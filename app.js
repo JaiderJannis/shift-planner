@@ -2821,6 +2821,207 @@ function populateFilterShiftYears() {
   }
 }
 
+// --- Shiften kopiëren naar een andere gebruiker (admin) ---
+
+/** Keuzelijsten en shiftlijst van de kopieer-popup vullen. */
+function renderCopyShifts() {
+  const fromSel = document.getElementById('copyFrom');
+  const toSel = document.getElementById('copyTo');
+  const list = document.getElementById('copyList');
+  if (!fromSel || !toSel || !list) return;
+  const src = dataStore.users[fromSel.value] || {};
+  const tgt = dataStore.users[toSel.value] || {};
+  const same = fromSel.value === toSel.value;
+  const order = (src.shiftOrder || []).filter(k => src.shifts?.[k]);
+  Object.keys(src.shifts || {}).forEach(k => !order.includes(k) && order.push(k));
+
+  // Groeperen per project, zoals in de lijst
+  const groups = new Map();
+  order.forEach(k => {
+    const g = src.shifts[k].project || '';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(k);
+  });
+  list.innerHTML = order.length
+    ? [...groups.entries()]
+        .map(
+          ([g, keys]) =>
+            `<div class="copy-group"><span class="material-icons-outlined" aria-hidden="true" style="font-size:16px">${g ? 'place' : 'help_outline'}</span>${escapeHtml(g || 'Zonder project')}</div>${keys
+              .map(k => {
+                const sh = src.shifts[k];
+                const dept = sh.department
+                  ? findProject(sh.project, src)?.departments?.find(d => d.id === sh.department)
+                  : null;
+                const exists = !!tgt.shifts?.[k];
+                return `<label class="copy-item"><input type="checkbox" class="form-check-input js-copy-key" value="${escapeHtml(k)}" ${exists || same ? '' : 'checked'} ${same ? 'disabled' : ''}>
+                  <span class="swatch" style="background:${escapeHtml(sh.color || '#e9ecef')}"></span>
+                  <span class="ci-name">${escapeHtml(sh.realName || k)}<small>${sh.start || '00:00'}–${sh.end || '00:00'}${dept ? ` · ${escapeHtml(dept.name)}` : ''}${sh.hidden ? ' · verborgen' : ''}</small></span>
+                  ${exists ? '<span class="ci-exists">bestaat al</span>' : ''}
+                </label>`;
+              })
+              .join('')}`
+        )
+        .join('')
+    : '<p class="text-muted small my-3">Deze gebruiker heeft nog geen shiften.</p>';
+  updateCopyCount();
+}
+
+function updateCopyCount() {
+  const boxes = [...document.querySelectorAll('#copyList .js-copy-key')];
+  const n = boxes.filter(b => b.checked).length;
+  const same = document.getElementById('copyFrom').value === document.getElementById('copyTo').value;
+  document.getElementById('copyCount').textContent = same
+    ? 'Kies twee verschillende gebruikers'
+    : `${n} van ${boxes.length} geselecteerd`;
+  const all = document.getElementById('copyAll');
+  all.checked = boxes.length > 0 && n === boxes.length;
+  all.indeterminate = n > 0 && n < boxes.length;
+  document.getElementById('copyShiftsGo').disabled = same || !n;
+  document.getElementById('copyShiftsGo').textContent = n
+    ? `${n} ${n === 1 ? 'shift' : 'shiften'} kopiëren`
+    : 'Kopiëren';
+}
+
+/** Shiften (met projecten en afdelingen) van de ene naar de andere gebruiker kopiëren. */
+async function copyShiftsBetweenUsers(fromUid, toUid, keys, overwrite) {
+  const src = dataStore.users[fromUid];
+  const snap = await getDoc(doc(db, 'users', toUid));
+  const tgt = snap.exists() ? snap.data() : structuredClone(dataStore.users[toUid] || {});
+  tgt.shifts = tgt.shifts || {};
+  tgt.projects = tgt.projects || [];
+  tgt.shiftOrder = (tgt.shiftOrder || []).filter(k => tgt.shifts[k]);
+
+  // Gekoppelde shiften gaan automatisch mee
+  const wanted = new Set(keys);
+  keys.forEach(k => {
+    const l = src.shifts[k]?.linkedShift;
+    if (l && src.shifts[l]) wanted.add(l);
+  });
+
+  // Projecten en afdelingen overnemen of samenvoegen (afdelingen op id of naam)
+  const deptMap = {}; // "project¦srcId" → doel-id
+  const projectsAdded = [];
+  [...wanted].forEach(k => {
+    const sh = src.shifts[k];
+    if (!sh?.project) return;
+    const sp = findProject(sh.project, src);
+    if (!sp) return;
+    let tp = tgt.projects.find(p => p.name === sp.name);
+    if (!tp) {
+      tp = structuredClone(sp);
+      delete tp.location;
+      tgt.projects.push(tp);
+      projectsAdded.push(tp.name);
+    }
+    tp.departments = tp.departments || [];
+    (sp.departments || []).forEach(d => {
+      const k2 = `${sp.name}¦${d.id}`;
+      if (deptMap[k2]) return;
+      const match =
+        tp.departments.find(x => x.id === d.id) ||
+        tp.departments.find(x => (x.name || '').trim().toLowerCase() === (d.name || '').trim().toLowerCase());
+      if (match) deptMap[k2] = match.id;
+      else {
+        tp.departments.push(structuredClone(d));
+        deptMap[k2] = d.id;
+      }
+    });
+    if (!tp.departments.length) delete tp.departments;
+  });
+
+  let copied = 0;
+  let skipped = 0;
+  [...wanted].forEach(k => {
+    const sh = src.shifts[k];
+    if (!sh) return;
+    if (tgt.shifts[k] && !overwrite) {
+      skipped++;
+      return;
+    }
+    const copy = structuredClone(sh);
+    if (copy.department) {
+      const mapped = deptMap[`${findProject(sh.project, src)?.name || sh.project}¦${copy.department}`];
+      if (mapped) copy.department = mapped;
+    }
+    // Periode volgt automatisch de afdeling/het project → opnieuw berekenen met de gegevens van de ontvanger
+    if (copy.periodAuto) {
+      const per = autoShiftPeriod(copy, tgt);
+      if (per) Object.assign(copy, { startDate: per.start, endDate: per.end });
+    }
+    tgt.shifts[k] = copy;
+    if (!tgt.shiftOrder.includes(k)) tgt.shiftOrder.push(k);
+    copied++;
+  });
+
+  await trackSave(
+    updateDoc(doc(db, 'users', toUid), { shifts: tgt.shifts, shiftOrder: tgt.shiftOrder, projects: tgt.projects })
+  );
+  dataStore.users[toUid] = { ...dataStore.users[toUid], ...tgt };
+  return { copied, skipped, extraLinked: wanted.size - keys.length, projectsAdded };
+}
+
+function bindCopyShifts() {
+  const modal = document.getElementById('copyShiftsModal');
+  if (!modal) return;
+  modal.addEventListener('show.bs.modal', () => {
+    const uids = Object.keys(dataStore.users).sort((a, b) =>
+      userLabel(dataStore.users[a]).localeCompare(userLabel(dataStore.users[b]))
+    );
+    const opts = uids
+      .map(u => `<option value="${escapeHtml(u)}">${escapeHtml(userLabel(dataStore.users[u]))}</option>`)
+      .join('');
+    const fromSel = document.getElementById('copyFrom');
+    const toSel = document.getElementById('copyTo');
+    fromSel.innerHTML = opts;
+    toSel.innerHTML = opts;
+    fromSel.value = getActiveUserId() || uids[0];
+    toSel.value = uids.find(u => u !== fromSel.value) || uids[0];
+    document.getElementById('copyOverwrite').checked = false;
+    renderCopyShifts();
+  });
+  ['copyFrom', 'copyTo'].forEach(id => document.getElementById(id)?.addEventListener('change', renderCopyShifts));
+  document.getElementById('copyList')?.addEventListener('change', updateCopyCount);
+  document.getElementById('copyAll')?.addEventListener('change', e => {
+    document.querySelectorAll('#copyList .js-copy-key:not(:disabled)').forEach(b => (b.checked = e.target.checked));
+    updateCopyCount();
+  });
+  document.getElementById('copyOverwrite')?.addEventListener('change', e => {
+    document.getElementById('copyOverwriteHint').textContent = e.target.checked
+      ? 'Aan: shiften met dezelfde naam worden vervangen door deze versie.'
+      : 'Uit: shiften die de andere gebruiker al heeft, worden overgeslagen.';
+  });
+  document.getElementById('copyShiftsGo')?.addEventListener('click', async e => {
+    if (!isAdmin()) return toast('Alleen beheerders kunnen shiften kopiëren.', 'danger');
+    const fromUid = document.getElementById('copyFrom').value;
+    const toUid = document.getElementById('copyTo').value;
+    const keys = [...document.querySelectorAll('#copyList .js-copy-key:checked')].map(b => b.value);
+    if (!keys.length || fromUid === toUid) return;
+    e.target.disabled = true;
+    try {
+      const r = await copyShiftsBetweenUsers(fromUid, toUid, keys, document.getElementById('copyOverwrite').checked);
+      bootstrap.Modal.getInstance(modal)?.hide();
+      const who = userLabel(dataStore.users[toUid]);
+      toast(
+        `${r.copied} ${r.copied === 1 ? 'shift' : 'shiften'} gekopieerd naar ${who}` +
+          (r.extraLinked ? ` (incl. ${r.extraLinked} gekoppelde)` : '') +
+          (r.skipped ? ` · ${r.skipped} overgeslagen (bestond al)` : '') +
+          (r.projectsAdded.length ? ` · project toegevoegd: ${r.projectsAdded.join(', ')}` : ''),
+        'success'
+      );
+      if (toUid === getActiveUserId()) {
+        renderShifts();
+        renderProjects();
+        refreshCalendarIfVisible();
+      }
+    } catch (err) {
+      console.error(err);
+      toast('Kopiëren lukte niet. Probeer het opnieuw.', 'danger');
+    } finally {
+      e.target.disabled = false;
+    }
+  });
+}
+
 function bindShifts() {
   // Shift opslaan (nieuw of bewerkt)
   const saveShiftBtn = document.getElementById('addShiftBtn');
@@ -8376,6 +8577,7 @@ function initApp() {
   bindAttachments();
   bindHistory();
   bindExcelExport();
+  bindCopyShifts();
   bindShiftUsage();
   bindConverter();
   bindNonBillable();
