@@ -2638,7 +2638,7 @@ function renderShifts() {
   const single = groupNames.length < 2;
   groupNames.forEach(g => {
     const items = built.filter(b => b.group === g);
-    const isCollapsed = !single && collapsed.has(g);
+    const isCollapsed = !single && isShiftProjectClosed(g, collapsed);
     if (!single) {
       const head = document.createElement('tr');
       head.className = `sh-group${isCollapsed ? ' collapsed' : ''}`;
@@ -2651,7 +2651,9 @@ function renderShifts() {
         </button></td>`;
       head.querySelector('button').onclick = () => {
         const set = getCollapsedShiftGroups();
-        set.has(g) ? set.delete(g) : set.add(g);
+        if (projectClosedByDefault(g))
+          set.has(`projopen:${g}`) ? set.delete(`projopen:${g}`) : set.add(`projopen:${g}`);
+        else set.has(g) ? set.delete(g) : set.add(g);
         try {
           localStorage.setItem('shiftGroupsState2', JSON.stringify([...set]));
         } catch {
@@ -2725,6 +2727,16 @@ function getCollapsedShiftGroups() {
   return collapsedShiftGroupsMem;
 }
 
+/** Projecten die in de shiftenlijst standaard dichtgeklapt staan. */
+function projectClosedByDefault(name) {
+  return /^eght care$/i.test(String(name || '').trim());
+}
+
+/** Is een projectgroep dicht? Standaard open, behalve Eght Care (tot je het zelf openklapt). */
+function isShiftProjectClosed(name, set = getCollapsedShiftGroups()) {
+  return projectClosedByDefault(name) ? !set.has(`projopen:${name}`) : set.has(name);
+}
+
 /** Open/dicht van project- en afdelingsgroepen toepassen (zonder alles opnieuw te tekenen). */
 function applyShiftGroupVisibility(body) {
   if (!body) return;
@@ -2732,12 +2744,12 @@ function applyShiftGroupVisibility(body) {
   const hasProjectHeads = !!body.querySelector('tr.sh-group');
   const subHeads = new Set([...body.querySelectorAll('tr.sh-subgroup')].map(r => r.dataset.sub));
   body.querySelectorAll('tr.sh-group').forEach(head => {
-    const closed = set.has(head.dataset.group);
+    const closed = isShiftProjectClosed(head.dataset.group, set);
     head.classList.toggle('collapsed', closed);
     head.querySelector('button')?.setAttribute('aria-expanded', String(!closed));
   });
   body.querySelectorAll('tr.sh-subgroup, tr[data-key]').forEach(row => {
-    const projClosed = hasProjectHeads && set.has(row.dataset.group);
+    const projClosed = hasProjectHeads && isShiftProjectClosed(row.dataset.group, set);
     if (row.classList.contains('sh-subgroup')) {
       const closed = !set.has(`subopen:${row.dataset.sub}`);
       row.classList.toggle('collapsed', closed);
