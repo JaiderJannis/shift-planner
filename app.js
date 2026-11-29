@@ -2347,30 +2347,51 @@ function applyProjectFixes(list) {
   return list.length;
 }
 
-/** Melding bovenaan Shiften als ingevulde dagen nog een oud project tonen. */
+/** Melding bovenaan Shiften als ingevulde dagen nog een oud project tonen (admin: voor alle gebruikers). */
 function renderProjectFixBanner() {
   const box = document.getElementById('shiftProjectFix');
   if (!box) return;
-  const ud = getCurrentUserData();
-  const list = findProjectMismatches(ud);
-  if (!list.length) {
+  const uids = isAdmin() ? Object.keys(dataStore.users || {}) : [getActiveUserId()].filter(Boolean);
+  const perUser = uids
+    .map(uid => ({ uid, list: findProjectMismatches(dataStore.users[uid] || {}) }))
+    .filter(x => x.list.length);
+  const total = perUser.reduce((n, x) => n + x.list.length, 0);
+  if (!total) {
     box.classList.add('d-none');
     box.innerHTML = '';
     return;
   }
-  const shiftCount = new Set(list.map(x => x.r.shift)).size;
+  const names = perUser.map(x => userLabel(dataStore.users[x.uid]));
+  const who =
+    perUser.length === 1 && perUser[0].uid === getActiveUserId() && !isAdmin()
+      ? ''
+      : ` bij ${perUser.length === 1 ? escapeHtml(names[0]) : `${perUser.length} gebruikers (${escapeHtml(names.join(', '))})`}`;
   box.classList.remove('d-none');
   box.innerHTML = `<span class="material-icons-outlined" aria-hidden="true">sync_problem</span>
-    <div><strong>${list.length} ingevulde ${list.length === 1 ? 'dag toont' : 'dagen tonen'} nog een oud project</strong>
-    <small>Bij ${shiftCount} ${shiftCount === 1 ? 'shift' : 'shiften'} is het project gewijzigd. Zet ze gelijk met het project van hun shift.</small></div>
+    <div><strong>${total} ingevulde ${total === 1 ? 'dag toont' : 'dagen tonen'} nog een oud project${who}</strong>
+    <small>Het project van hun shift is gewijzigd. Zet ze in één keer gelijk met het project van hun shift.</small></div>
     <button type="button" class="btn btn-sm btn-primary" id="fixRowProjectsBtn">Bijwerken</button>`;
   box.querySelector('#fixRowProjectsBtn').onclick = async e => {
     e.target.disabled = true;
-    const n = applyProjectFixes(findProjectMismatches(getCurrentUserData()));
-    await saveUserData();
+    let n = 0;
+    try {
+      for (const { uid } of perUser) {
+        // Verse gegevens ophalen, zodat we niets van een ander toestel overschrijven
+        const snap = await getDoc(doc(db, 'users', uid));
+        const fresh = snap.exists() ? snap.data() : dataStore.users[uid];
+        const fixed = applyProjectFixes(findProjectMismatches(fresh));
+        if (!fixed) continue;
+        n += fixed;
+        dataStore.users[uid] = { ...dataStore.users[uid], ...fresh };
+        await trackSave(updateDoc(doc(db, 'users', uid), { monthData: fresh.monthData }));
+      }
+      toast(`${n} ${n === 1 ? 'dag' : 'dagen'} bijgewerkt naar het juiste project.`, 'success');
+    } catch (err) {
+      console.error(err);
+      toast('Bijwerken lukte niet helemaal. Probeer het opnieuw.', 'danger');
+    }
     renderProjectFixBanner();
     refreshCalendarIfVisible();
-    toast(`${n} ${n === 1 ? 'dag' : 'dagen'} bijgewerkt naar het juiste project.`, 'success');
   };
 }
 
@@ -6589,7 +6610,9 @@ function collectShiftUsage(year, uidFilter, projectFilter) {
   return out;
 }
 
-const userLabel = u => u?.name || u?.email || 'Gebruiker';
+function userLabel(u) {
+  return u?.name || u?.email || 'Gebruiker';
+}
 
 /** Keuzelijsten (jaar, gebruiker, project) vullen met wat er echt in de data staat. */
 function fillUsageFilters() {
