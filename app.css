@@ -1277,3 +1277,17 @@ body.is-admin .chat-shell { grid-template-columns: 300px minmax(0, 1fr); }
   .shifts-table tbody tr.in-group .sh-place { display: none; }
   .shifts-table tbody tr.in-group .sh-icon, .shifts-table tbody tr.in-group .sh-fav { grid-row: 2; }
 }
+
+/* Afdelingskopjes groter en duidelijker dan de shiften eronder */
+.sh-subgroup-row { padding-top: 11px; padding-bottom: 11px; gap: 10px; }
+.sh-subgroup-row .chev { font-size: 22px; }
+.sh-subgroup-row .dept-tag { font-size: 0.92rem; padding: 4px 12px 4px 10px; gap: 7px; }
+.sh-subgroup-row .dept-tag::before { width: 9px; height: 9px; }
+.sh-sub-dates { font-size: 0.82rem; font-weight: 600; }
+.sh-sub-count { font-size: 0.78rem; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); }
+.shifts-table tr.sh-subgroup td { background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)) !important; border-top: 1px solid var(--line); }
+@media (max-width: 767.98px) {
+  .sh-subgroup-row { flex-wrap: wrap; row-gap: 2px; }
+  .sh-sub-dates { order: 3; flex-basis: 100%; padding-left: 32px; }
+  .sh-sub-count { order: 2; }
+}
