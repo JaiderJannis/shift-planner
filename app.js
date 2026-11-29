@@ -565,8 +565,12 @@ function isStageRow(r, ud) {
   const shiftDef = ud?.shifts?.[sID];
   if (shiftRealName(sID, ud).toLowerCase() === 'stage' || sID.toLowerCase() === 'stage') return true;
   if (shiftDef?.icon === 'stage') return true;
+  // Shiftnaam die met "Stage" begint (bv. "Stage vroege 180")
+  if (/^stage\b/i.test(shiftRealName(sID, ud).trim())) return true;
   if (isStageProjectName(shiftDef?.project)) return true;
   if (isStageProjectName(r.project)) return true;
+  // Project aangeduid als stage/school (bv. "PXL Verpleegkunde Hasselt")
+  if (findProject(r.project || shiftDef?.project, ud)?.isStage) return true;
   return false;
 }
 
@@ -1830,7 +1834,9 @@ function renameProjectEverywhere(ud, oldName, newName) {
 
 // --- Locatie en afdelingen van een project ---
 
-const findProject = (name, ud = getCurrentUserData()) => (ud?.projects || []).find(p => p.name === name) || null;
+function findProject(name, ud = getCurrentUserData()) {
+  return (ud?.projects || []).find(p => p.name === name) || null;
+}
 const newDeptId = () => `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /**
@@ -2065,6 +2071,8 @@ function renderProjects() {
         if (action === 'edit') {
           editingProjectIndex = realIdx;
           document.getElementById('modalProjectName').value = p.name;
+          const stageSw = document.getElementById('modalProjectStage');
+          if (stageSw) stageSw.checked = !!p.isStage;
           document.getElementById('modalProjectStart').value = p.start || '';
           document.getElementById('modalProjectEnd').value = p.end || '';
           renderDeptEditor(p.departments || []);
@@ -2183,6 +2191,8 @@ function bindProjects() {
       existing.end = endInput.value || null;
       delete existing.location; // project en locatie zijn nu hetzelfde
       existing.departments = readDeptEditor();
+      if (document.getElementById('modalProjectStage')?.checked) existing.isStage = true;
+      else delete existing.isStage;
       if (existing.departments.length) Object.assign(existing, projectSpan(existing));
       if (oldName !== name) renameProjectEverywhere(ud, oldName, name);
       const synced = syncShiftPeriods(ud, name);
@@ -2198,7 +2208,8 @@ function bindProjects() {
         start: startInput.value || null,
         end: endInput.value || null,
         allowMulti: false,
-        departments: readDeptEditor()
+        departments: readDeptEditor(),
+        ...(document.getElementById('modalProjectStage')?.checked ? { isStage: true } : {})
       });
       if (ud.projects.at(-1).departments.length) Object.assign(ud.projects.at(-1), projectSpan(ud.projects.at(-1)));
       toast('Project toegevoegd', 'success');
@@ -2267,6 +2278,8 @@ function bindProjects() {
   // Popup leegmaken na sluiten, zodat "Nieuw project" weer leeg opent
   document.getElementById('projectModal')?.addEventListener('hidden.bs.modal', () => {
     document.getElementById('modalProjectName').value = '';
+    const stageSw = document.getElementById('modalProjectStage');
+    if (stageSw) stageSw.checked = false;
     document.getElementById('modalProjectStart').value = '';
     document.getElementById('modalProjectEnd').value = '';
     document.getElementById('projectLocationHint')?.remove();
