@@ -2632,7 +2632,7 @@ function renderShifts() {
         const set = getCollapsedShiftGroups();
         set.has(g) ? set.delete(g) : set.add(g);
         try {
-          localStorage.setItem('shiftGroupsCollapsed', JSON.stringify([...set]));
+          localStorage.setItem('shiftGroupsState2', JSON.stringify([...set]));
         } catch {
           /* geen opslag: alleen voor deze sessie */
         }
@@ -2660,7 +2660,8 @@ function renderShifts() {
         lastSub = tr.dataset.sub;
         const n = ordered.filter(o => o.tr.dataset.sub === lastSub).length;
         const sub = document.createElement('tr');
-        const subKey = `sub:${lastSub}`;
+        // Afdelingen staan standaard dicht; 'subopen:' onthoudt welke je opengeklapt hebt
+        const subKey = `subopen:${lastSub}`;
         sub.className = 'sh-subgroup';
         sub.dataset.group = g;
         sub.dataset.sub = lastSub;
@@ -2673,7 +2674,7 @@ function renderShifts() {
           const set = getCollapsedShiftGroups();
           set.has(subKey) ? set.delete(subKey) : set.add(subKey);
           try {
-            localStorage.setItem('shiftGroupsCollapsed', JSON.stringify([...set]));
+            localStorage.setItem('shiftGroupsState2', JSON.stringify([...set]));
           } catch {
             /* geen opslag: alleen voor deze sessie */
           }
@@ -2696,7 +2697,7 @@ function renderShifts() {
 function getCollapsedShiftGroups() {
   if (collapsedShiftGroupsMem) return collapsedShiftGroupsMem;
   try {
-    collapsedShiftGroupsMem = new Set(JSON.parse(localStorage.getItem('shiftGroupsCollapsed') || '[]'));
+    collapsedShiftGroupsMem = new Set(JSON.parse(localStorage.getItem('shiftGroupsState2') || '[]'));
   } catch {
     collapsedShiftGroupsMem = new Set();
   }
@@ -2708,6 +2709,7 @@ function applyShiftGroupVisibility(body) {
   if (!body) return;
   const set = getCollapsedShiftGroups();
   const hasProjectHeads = !!body.querySelector('tr.sh-group');
+  const subHeads = new Set([...body.querySelectorAll('tr.sh-subgroup')].map(r => r.dataset.sub));
   body.querySelectorAll('tr.sh-group').forEach(head => {
     const closed = set.has(head.dataset.group);
     head.classList.toggle('collapsed', closed);
@@ -2716,12 +2718,13 @@ function applyShiftGroupVisibility(body) {
   body.querySelectorAll('tr.sh-subgroup, tr[data-key]').forEach(row => {
     const projClosed = hasProjectHeads && set.has(row.dataset.group);
     if (row.classList.contains('sh-subgroup')) {
-      const closed = set.has(`sub:${row.dataset.sub}`);
+      const closed = !set.has(`subopen:${row.dataset.sub}`);
       row.classList.toggle('collapsed', closed);
       row.querySelector('button')?.setAttribute('aria-expanded', String(!closed));
       row.classList.toggle('d-none', projClosed);
     } else {
-      const subClosed = row.classList.contains('in-group') && set.has(`sub:${row.dataset.sub}`);
+      const subClosed =
+        row.classList.contains('in-group') && subHeads.has(row.dataset.sub) && !set.has(`subopen:${row.dataset.sub}`);
       row.classList.toggle('d-none', projClosed || subClosed);
     }
   });
