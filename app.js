@@ -2965,13 +2965,29 @@ async function copyShiftsBetweenUsers(fromUid, toUid, keys, overwrite) {
 
   let copied = 0;
   let skipped = 0;
+  const keyMap = {};
   [...wanted].forEach(k => {
     const sh = src.shifts[k];
     if (!sh) return;
-    if (tgt.shifts[k] && !overwrite) {
-      skipped++;
-      return;
+    let destKey = k;
+    const existing = tgt.shifts[k];
+    if (existing) {
+      const sameHours =
+        (existing.start || '') === (sh.start || '') &&
+        (existing.end || '') === (sh.end || '') &&
+        (Number(existing.break) || 0) === (Number(sh.break) || 0);
+      if (!sameHours) {
+        // Zelfde naam, andere uren → als aparte shift erbij, nooit overschrijven
+        const base = `${k} · ${sh.start || '00:00'}-${sh.end || '00:00'}`;
+        destKey = base;
+        for (let i = 2; tgt.shifts[destKey]; i++) destKey = `${base} (${i})`;
+      } else if (!overwrite) {
+        skipped++;
+        keyMap[k] = k;
+        return;
+      }
     }
+    keyMap[k] = destKey;
     const copy = structuredClone(sh);
     if (copy.department) {
       const mapped = deptMap[`${findProject(sh.project, src)?.name || sh.project}¦${copy.department}`];
@@ -2982,9 +2998,14 @@ async function copyShiftsBetweenUsers(fromUid, toUid, keys, overwrite) {
       const per = autoShiftPeriod(copy, tgt);
       if (per) Object.assign(copy, { startDate: per.start, endDate: per.end });
     }
-    tgt.shifts[k] = copy;
-    if (!tgt.shiftOrder.includes(k)) tgt.shiftOrder.push(k);
+    tgt.shifts[destKey] = copy;
+    if (!tgt.shiftOrder.includes(destKey)) tgt.shiftOrder.push(destKey);
     copied++;
+  });
+  // Koppelingen laten wijzen naar de sleutel die de partner bij de ontvanger kreeg
+  Object.values(keyMap).forEach(dk => {
+    const c = tgt.shifts[dk];
+    if (c?.linkedShift && keyMap[c.linkedShift]) c.linkedShift = keyMap[c.linkedShift];
   });
 
   await trackSave(
@@ -3090,12 +3111,34 @@ function bindShifts() {
           uniqueKey = deptKey;
       }
 
+      // Bestaat er al een andere shift met deze naam?
+      //  - andere uren → nooit overschrijven: eigen sleutel met de uren erbij
+      //  - zelfde uren → het is echt dezelfde shift: eerst vragen
+      const newStart = document.getElementById('newShiftStart').value || '00:00';
+      const newEnd = document.getElementById('newShiftEnd').value || '00:00';
+      const newBreak = Number(document.getElementById('newShiftBreak').value) || 0;
+      const clashOther = ud.shifts[uniqueKey] && uniqueKey !== oldKey ? ud.shifts[uniqueKey] : null;
+      if (clashOther) {
+        const sameHours =
+          (clashOther.start || '00:00') === newStart &&
+          (clashOther.end || '00:00') === newEnd &&
+          (Number(clashOther.break) || 0) === newBreak;
+        if (sameHours) {
+          if (!confirm(`Er bestaat al een shift "${shiftRealName(uniqueKey, ud)}" met dezelfde uren. Overschrijven?`))
+            return;
+        } else {
+          const base = `${uniqueKey} · ${newStart}-${newEnd}`;
+          let k = base;
+          for (let i = 2; ud.shifts[k] && k !== oldKey; i++) k = `${base} (${i})`;
+          uniqueKey = k;
+        }
+      }
+
       // Icoon en favoriet van de bestaande shift behouden
       const previous = (oldKey && ud.shifts[oldKey]) || ud.shifts[uniqueKey] || {};
 
       // Andere naam of project → nieuwe sleutel; ingevulde dagen meeverhuizen
       if (oldKey && oldKey !== uniqueKey) {
-        if (ud.shifts[uniqueKey] && !confirm(`Er bestaat al een shift "${uniqueKey}". Overschrijven?`)) return;
         delete ud.shifts[oldKey];
         const idx = ud.shiftOrder.indexOf(oldKey);
         if (idx !== -1) ud.shiftOrder[idx] = uniqueKey;
@@ -5765,7 +5808,15 @@ function shiftOptionLabel(key, sh) {
   const dept = sh.department
     ? findProject(sh.project, getCurrentUserData())?.departments?.find(d => d.id === sh.department)?.name
     : '';
-  return `${sh.realName} (${[sh.project || 'geen project', dept].filter(Boolean).join(' · ')})`;
+  const all = getCurrentUserData().shifts || {};
+  const twin = Object.entries(all).some(
+    ([k, o]) =>
+      k !== key &&
+      o.realName === sh.realName &&
+      (o.project || '') === (sh.project || '') &&
+      (o.department || '') === (sh.department || '')
+  );
+  return `${sh.realName} (${[sh.project || 'geen project', dept, twin ? `${sh.start || '00:00'}–${sh.end || '00:00'}` : ''].filter(Boolean).join(' · ')})`;
 }
 
 function fillShiftSelect(select, entries, placeholder) {
