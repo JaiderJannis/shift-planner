@@ -1310,3 +1310,10 @@ body.is-admin .chat-shell { grid-template-columns: 300px minmax(0, 1fr); }
 .project-stage-switch .form-check-input { margin-top: 3px; }
 .project-stage-switch strong { display: block; font-size: 0.9rem; }
 .project-stage-switch small { display: block; color: var(--muted); font-size: 0.8rem; }
+
+/* Dag-venster zonder knoppen: greep bovenaan, sluiten door te vegen of ernaast te tikken */
+.sheet-header { position: relative; justify-content: center; padding-top: 18px; touch-action: none; cursor: grab; }
+.sheet-header .modal-title { width: 100%; }
+.sheet-grab { position: absolute; top: 7px; left: 50%; width: 44px; height: 5px; margin-left: -22px; border-radius: 999px; background: var(--line); }
+@media (min-width: 576px) { .sheet-grab { display: none; } .sheet-header { padding-top: 16px; cursor: default; } }
+#dayEditorModal .modal-body { padding-bottom: 22px; }

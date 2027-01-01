@@ -5096,7 +5096,7 @@ function renderDayEditor() {
     noteField.value = first ? first.omschrijving || first.description || '' : '';
     noteField.disabled = locked || !first;
   }
-  for (const id of ['btnAddExtraShift', 'btnSaveDayEditor']) {
+  for (const id of ['btnAddExtraShift']) {
     const btn = document.getElementById(id);
     if (btn) btn.disabled = locked;
   }
@@ -5386,10 +5386,46 @@ function bindCalendar() {
     if (changed) commitMonth(y, m);
   };
   document.getElementById('dayEditorNote')?.addEventListener('change', saveNote);
-  document.getElementById('btnSaveDayEditor')?.addEventListener('click', () => {
-    saveNote();
-    bootstrap.Modal.getOrCreateInstance(document.getElementById('dayEditorModal')).hide();
-  });
+  // Geen knoppen nodig: alles wordt meteen bewaard. Sluiten = naast het venster tikken,
+  // naar beneden vegen (smartphone) of Esc. De notitie wordt bij het sluiten nog bewaard.
+  const dayModal = document.getElementById('dayEditorModal');
+  dayModal?.addEventListener('hide.bs.modal', saveNote);
+  enableSwipeToClose(dayModal, document.getElementById('dayEditorHeader'));
+}
+
+/** Bottom sheet naar beneden vegen om te sluiten (via de kop van het venster). */
+function enableSwipeToClose(modal, handle) {
+  if (!modal || !handle) return;
+  const dialog = modal.querySelector('.modal-dialog');
+  let startY = null;
+  let dy = 0;
+  handle.addEventListener(
+    'touchstart',
+    e => {
+      startY = e.touches[0].clientY;
+      dy = 0;
+      dialog.style.transition = 'none';
+    },
+    { passive: true }
+  );
+  handle.addEventListener(
+    'touchmove',
+    e => {
+      if (startY === null) return;
+      dy = Math.max(0, e.touches[0].clientY - startY);
+      dialog.style.setProperty('transform', `translateY(${dy}px)`, 'important');
+    },
+    { passive: true }
+  );
+  const end = () => {
+    if (startY === null) return;
+    startY = null;
+    dialog.style.transition = '';
+    dialog.style.removeProperty('transform');
+    if (dy > 90) bootstrap.Modal.getOrCreateInstance(modal).hide();
+  };
+  handle.addEventListener('touchend', end);
+  handle.addEventListener('touchcancel', end);
 }
 
 // ======================================================================
