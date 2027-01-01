@@ -4930,6 +4930,11 @@ function openDayEditor(baseKey) {
   renderDayEditor();
   document.getElementById('dayAddForm')?.classList.add('d-none');
   document.getElementById('btnAddExtraShift')?.classList.remove('d-none');
+  // Lege dag: meteen de shiftkeuze tonen (kiezen = toevoegen en bewaren)
+  const [y, m] = [Number(baseKey.slice(0, 4)), Number(baseKey.slice(5, 7)) - 1];
+  const md = getCurrentUserData().monthData?.[y]?.[m];
+  if (!listDayKeys(md || { rows: {} }, baseKey).some(k => md.rows[k]?.shift) && !isMonthLocked(y, m))
+    document.getElementById('btnAddExtraShift')?.click();
   bootstrap.Modal.getOrCreateInstance(document.getElementById('dayEditorModal')).show();
 }
 
@@ -5279,7 +5284,11 @@ function bindCalendar() {
     document.getElementById('btnAddExtraShift').classList.add('d-none');
     addShift.focus();
   });
-  addShift?.addEventListener('change', fillAddTimes);
+  // Een shift kiezen = meteen toevoegen en bewaren (uren pas je daarna aan in de lijst)
+  addShift?.addEventListener('change', () => {
+    fillAddTimes();
+    if (addShift.value) document.getElementById('dayAddConfirm')?.click();
+  });
   [addStart, addEnd, addBreak].forEach(el => el?.addEventListener('input', updateAddDuration));
   const closeAddForm = () => {
     addForm?.classList.add('d-none');
@@ -5302,10 +5311,11 @@ function bindCalendar() {
     });
     md.rows[newRowKeyForDay(md, baseKey)] = row;
     const linked = addLinkedShift(md, baseKey, row);
+    const added = shiftRealName(addShift.value);
     closeAddForm();
     renderDayEditor();
     commitMonth(y, m);
-    toast(`${shiftRealName(addShift.value)}${linked ? ` + ${linked}` : ''} toegevoegd`, 'success');
+    toast(`${added}${linked ? ` + ${linked}` : ''} toegevoegd en bewaard`, 'success');
   });
   document.getElementById('dayEditorModal')?.addEventListener('hidden.bs.modal', closeAddForm);
 
