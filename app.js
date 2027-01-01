@@ -2301,6 +2301,7 @@ function bindProjects() {
 
 const filterShiftYear = document.getElementById('filterShiftYear');
 let showHiddenShifts = false;
+const HIDDEN_GROUP = '__verborgen__';
 let collapsedShiftGroupsMem = null;
 
 /** Opties voor de icoon-keuze bij een shift. */
@@ -2633,7 +2634,8 @@ function renderShifts() {
       refreshCalendarIfVisible();
     };
 
-    const group = findProject(sh.project, ud)?.name || sh.project || '';
+    // Getoonde verborgen shiften samen onderaan in een eigen groep (altijd open)
+    const group = sh.hidden ? HIDDEN_GROUP : findProject(sh.project, ud)?.name || sh.project || '';
     tr.dataset.group = group;
     // Afdeling binnen het project ('' = volgt de datum / geen afdeling)
     tr.dataset.sub = `${group}¦${shiftDept?.id || ''}`;
@@ -2643,8 +2645,9 @@ function renderShifts() {
   // Groeperen per project: volgorde van de projectenlijst, "Zonder project" achteraan
   const projOrder = (ud.projects || []).map(p => p.name);
   const groupNames = [...new Set(built.map(b => b.group))].sort((a, b) => {
-    const ia = a ? projOrder.indexOf(a) : 9999;
-    const ib = b ? projOrder.indexOf(b) : 9999;
+    const rank = g => (g === HIDDEN_GROUP ? 10000 : g ? projOrder.indexOf(g) : 9999);
+    const ia = rank(a);
+    const ib = rank(b);
     return (ia === -1 ? 9998 : ia) - (ib === -1 ? 9998 : ib) || a.localeCompare(b);
   });
   const collapsed = getCollapsedShiftGroups();
@@ -2658,8 +2661,8 @@ function renderShifts() {
       head.dataset.group = g;
       head.innerHTML = `<td colspan="9"><button type="button" class="sh-group-btn" aria-expanded="${!isCollapsed}">
           <span class="material-icons-outlined chev" aria-hidden="true">expand_more</span>
-          <span class="material-icons-outlined pin" aria-hidden="true">${g ? 'place' : 'help_outline'}</span>
-          <span class="sh-group-name">${escapeHtml(g || 'Zonder project')}</span>
+          <span class="material-icons-outlined pin" aria-hidden="true">${g === HIDDEN_GROUP ? 'visibility_off' : g ? 'place' : 'help_outline'}</span>
+          <span class="sh-group-name">${g === HIDDEN_GROUP ? 'Verborgen shiften' : escapeHtml(g || 'Zonder project')}</span>
           <span class="sh-group-count">${items.length}</span>
         </button></td>`;
       head.querySelector('button').onclick = () => {
@@ -2678,7 +2681,7 @@ function renderShifts() {
       shiftTableBody.appendChild(head);
     }
     // Binnen een project met afdelingen: per afdeling (op startdatum), "volgens datum" achteraan
-    const projDepts = findProject(g, ud)?.departments || [];
+    const projDepts = g === HIDDEN_GROUP ? [] : findProject(g, ud)?.departments || [];
     const deptRank = d => {
       if (!d) return Infinity;
       const i = projDepts
@@ -2719,7 +2722,7 @@ function renderShifts() {
         shiftTableBody.appendChild(sub);
       }
       // Project/afdeling staat al in de kopjes erboven
-      if (!single || projDepts.length) tr.classList.add('in-group');
+      if ((!single || projDepts.length) && g !== HIDDEN_GROUP) tr.classList.add('in-group');
       shiftTableBody.appendChild(tr);
     });
   });
@@ -2747,6 +2750,7 @@ function projectClosedByDefault(name) {
 
 /** Is een projectgroep dicht? Standaard open, behalve Eght Care (tot je het zelf openklapt). */
 function isShiftProjectClosed(name, set = getCollapsedShiftGroups()) {
+  if (name === HIDDEN_GROUP) return false;
   return projectClosedByDefault(name) ? !set.has(`projopen:${name}`) : set.has(name);
 }
 
@@ -2822,10 +2826,15 @@ function populateFilterShiftYears() {
   const sortedYears = [...years].sort((a, b) => a - b);
 
   // Vul de dropdown
-  document.getElementById('toggleHiddenShifts')?.addEventListener('click', () => {
-    showHiddenShifts = !showHiddenShifts;
-    renderShifts();
-  });
+  // Maar één keer koppelen: deze functie loopt bij elke verversing opnieuw
+  const hiddenToggle = document.getElementById('toggleHiddenShifts');
+  if (hiddenToggle && !hiddenToggle.dataset.bound) {
+    hiddenToggle.dataset.bound = '1';
+    hiddenToggle.addEventListener('click', () => {
+      showHiddenShifts = !showHiddenShifts;
+      renderShifts();
+    });
+  }
   const filterShiftYear = document.getElementById('filterShiftYear');
   if (filterShiftYear) {
     filterShiftYear.innerHTML = '<option value="">Alle jaren</option>';
