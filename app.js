@@ -4969,6 +4969,12 @@ async function applyShiftDirectly(baseKey, shiftKey) {
 
 /** Dag-popup: shiften van die dag wisselen, uren aanpassen, verwijderen of toevoegen + notitie. */
 function openDayEditor(baseKey) {
+  showDayInEditor(baseKey);
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('dayEditorModal')).show();
+}
+
+/** Een dag in het (open) dag-venster tonen. */
+function showDayInEditor(baseKey) {
   currentEditingDateKey = baseKey;
   renderDayEditor();
   document.getElementById('dayAddForm')?.classList.add('d-none');
@@ -4978,7 +4984,21 @@ function openDayEditor(baseKey) {
   const md = getCurrentUserData().monthData?.[y]?.[m];
   if (!listDayKeys(md || { rows: {} }, baseKey).some(k => md.rows[k]?.shift) && !isMonthLocked(y, m))
     document.getElementById('btnAddExtraShift')?.click();
-  bootstrap.Modal.getOrCreateInstance(document.getElementById('dayEditorModal')).show();
+}
+
+/** Naar de vorige (-1) of volgende (+1) dag in het dag-venster. */
+function stepDayEditor(delta) {
+  const key = currentEditingDateKey;
+  if (!key) return;
+  document.getElementById('dayEditorNote')?.dispatchEvent(new Event('change')); // notitie eerst bewaren
+  const d = new Date(`${key}T12:00:00`);
+  d.setDate(d.getDate() + delta);
+  const next = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const body = document.querySelector('#dayEditorModal .modal-body');
+  body?.classList.remove('slide-left', 'slide-right');
+  void body?.offsetWidth; // animatie opnieuw starten
+  body?.classList.add(delta > 0 ? 'slide-left' : 'slide-right');
+  showDayInEditor(next);
 }
 
 function renderDayEditor() {
@@ -5391,6 +5411,35 @@ function bindCalendar() {
   const dayModal = document.getElementById('dayEditorModal');
   dayModal?.addEventListener('hide.bs.modal', saveNote);
   enableSwipeToClose(dayModal, document.getElementById('dayEditorHeader'));
+
+  // Vorige / volgende dag: pijltjes, links-rechts vegen, of pijltjestoetsen
+  document.getElementById('dayPrev')?.addEventListener('click', () => stepDayEditor(-1));
+  document.getElementById('dayNext')?.addEventListener('click', () => stepDayEditor(1));
+  const body = dayModal?.querySelector('.modal-body');
+  let sx = null;
+  let sy = 0;
+  body?.addEventListener(
+    'touchstart',
+    e => {
+      // Niet vegen vanuit invoervelden of keuzelijsten
+      if (e.target.closest('input, select, textarea, button, .flatpickr-calendar')) return (sx = null);
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+    },
+    { passive: true }
+  );
+  body?.addEventListener('touchend', e => {
+    if (sx === null) return;
+    const dx = e.changedTouches[0].clientX - sx;
+    const dyy = e.changedTouches[0].clientY - sy;
+    sx = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dyy) * 1.5) stepDayEditor(dx < 0 ? 1 : -1);
+  });
+  document.addEventListener('keydown', e => {
+    if (!dayModal?.classList.contains('show') || e.target.closest('input, select, textarea')) return;
+    if (e.key === 'ArrowLeft') stepDayEditor(-1);
+    if (e.key === 'ArrowRight') stepDayEditor(1);
+  });
 }
 
 /** Bottom sheet naar beneden vegen om te sluiten (via de kop van het venster). */

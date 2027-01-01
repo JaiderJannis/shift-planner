@@ -25,7 +25,7 @@
   <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Outlined" rel="stylesheet" />
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
-  <link rel="stylesheet" href="app.css?v=20270101d">
+  <link rel="stylesheet" href="app.css?v=20270101f">
   <!-- Accentkleur (gevuld door app.js); na Bootstrap zodat de gekozen kleur voorrang krijgt -->
   <style id="accent-color-overrides"></style>
   <script>
@@ -618,7 +618,9 @@
 
       <div class="modal-header sheet-header" id="dayEditorHeader">
         <span class="sheet-grab" aria-hidden="true"></span>
+        <button type="button" class="day-nav" id="dayPrev" aria-label="Vorige dag"><span class="material-icons-outlined" aria-hidden="true">chevron_left</span></button>
         <h5 class="modal-title" id="dayEditorTitle">Dag bewerken</h5>
+        <button type="button" class="day-nav" id="dayNext" aria-label="Volgende dag"><span class="material-icons-outlined" aria-hidden="true">chevron_right</span></button>
       </div>
 
       <div class="modal-body">
@@ -1053,7 +1055,7 @@
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13"></script>
   <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/nl.js"></script>
-  <script type="module" src="app.js?v=20270101d"></script>
+  <script type="module" src="app.js?v=20270101f"></script>
 
   <div id="loadingOverlay" class="loading-overlay d-none">
     <span class="brand-mark big" aria-hidden="true"></span>

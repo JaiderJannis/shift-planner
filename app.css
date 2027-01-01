@@ -1317,3 +1317,18 @@ body.is-admin .chat-shell { grid-template-columns: 300px minmax(0, 1fr); }
 .sheet-grab { position: absolute; top: 7px; left: 50%; width: 44px; height: 5px; margin-left: -22px; border-radius: 999px; background: var(--line); }
 @media (min-width: 576px) { .sheet-grab { display: none; } .sheet-header { padding-top: 16px; cursor: default; } }
 #dayEditorModal .modal-body { padding-bottom: 22px; }
+
+/* Vorige / volgende dag in het dag-venster */
+.sheet-header { gap: 6px; }
+.sheet-header .modal-title { flex: 1; text-align: center; }
+.day-nav { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); touch-action: manipulation; }
+.day-nav:active { background: var(--surface-2); }
+.day-nav .material-icons-outlined { font-size: 24px; }
+#dayEditorModal .modal-body.slide-left { animation: daySlideL 0.22s ease-out; }
+#dayEditorModal .modal-body.slide-right { animation: daySlideR 0.22s ease-out; }
+@keyframes daySlideL { from { opacity: 0.3; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes daySlideR { from { opacity: 0.3; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { #dayEditorModal .modal-body.slide-left, #dayEditorModal .modal-body.slide-right { animation: none; } }
+/* Links-rechts vegen in het dag-venster mag de browser niet "terug" laten gaan */
+#dayEditorModal, #dayEditorModal .modal-body { overscroll-behavior: contain; }
+#dayEditorModal .modal-body { touch-action: pan-y; }
